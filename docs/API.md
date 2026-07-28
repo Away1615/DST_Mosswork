@@ -1,7 +1,7 @@
 # Mosswork API Reference / Mosswork API 接口文档
 
-This document describes the public API exposed by Mosswork `0.3.0`, API `3`.
-本文说明 Mosswork `0.3.0`、公共 API `3` 的第三方接入接口。
+This document describes the public API exposed by Mosswork `0.1.0`, API `1`.
+本文说明 Mosswork `0.1.0`、公共 API `1` 的第三方接入接口。
 
 > The Lua entry point is `mosswork`. Public consumers should not require
 > files below `mosswork/` directly.
@@ -48,15 +48,15 @@ consumers use `all_clients_require_mod = true`.
 ```lua
 local Mosswork = GLOBAL.require("mosswork")
 
-Mosswork.AssertAPIVersion(3, "Example Mod")
+Mosswork.AssertAPIVersion(1, "Example Mod")
 ```
 
 ### Constants / 常量
 
 | Symbol | Value | Description |
 | --- | ---: | --- |
-| `Mosswork.API_VERSION` | `3` | Public API contract version / 公共接口版本 |
-| `Mosswork.VERSION` | `"0.3.0"` | Installed Mosswork mod version / 基础模组版本 |
+| `Mosswork.API_VERSION` | `1` | Public API contract version / 公共接口版本 |
+| `Mosswork.VERSION` | `"0.1.0"` | Installed Mosswork mod version / 基础模组版本 |
 
 ### `Mosswork.AssertAPIVersion(required_version, consumer)`
 
@@ -75,7 +75,7 @@ releases within one API version must remain compatible.
 ```lua
 local Mosswork = GLOBAL.require("mosswork")
 
-Mosswork.AssertAPIVersion(3, "Example Mod")
+Mosswork.AssertAPIVersion(1, "Example Mod")
 
 local registration = Mosswork.RegisterMod({
     id = "author.example_mod",
@@ -84,7 +84,7 @@ local registration = Mosswork.RegisterMod({
         zh = "示例模组",
     },
     version = "1.0.0",
-    api_version = 3,
+    api_version = 1,
     order = 100,
 })
 ```
@@ -135,12 +135,28 @@ Mosswork owns one language preference shared by all registered mods:
 | `"auto"` | Follow the current DST locale / 跟随 DST |
 | `"en"` | Force English / 强制英语 |
 | `"zh"` | Force Simplified Chinese / 强制简体中文 |
+| `"es"` | Force Spanish / 强制西班牙语 |
+| `"ru"` | Force Russian / 强制俄语 |
+| `"fr"` | Force French / 强制法语 |
+| `"de"` | Force German / 强制德语 |
+| `"ja"` | Force Japanese / 强制日语 |
+| `"ko"` | Force Korean / 强制韩语 |
 
-In automatic mode, `zh`, `zhr`, and `zht` resolve to `"zh"`. Every other
-locale currently resolves to `"en"`.
+In automatic mode, Mosswork recognizes the following DST locale aliases:
 
-自动模式下，`zh`、`zhr`、`zht` 解析为中文；其他语言当前解析为英语。
-业务模组不应再创建自己的语言设置，应直接使用 Mosswork 的共享选择。
+| Resolved language | Locale codes |
+| --- | --- |
+| `"en"` | `en`, and any unsupported locale |
+| `"zh"` | `zh`, `zhr`, `zht` |
+| `"es"` | `es`, `mex` |
+| `"ru"` | `ru` |
+| `"fr"` | `fr` |
+| `"de"` | `de` |
+| `"ja"` | `ja`, `jp` |
+| `"ko"` | `ko`, `kr` |
+
+自动模式会按上表识别 DST 语言代码；不受支持的语言回退到英语。业务模组
+不应再创建自己的语言设置，应直接使用 Mosswork 的共享选择。
 
 ### Create a translator / 创建翻译器
 
@@ -155,6 +171,10 @@ local I18N = Mosswork.Language.Create({
     zh = {
         ["mod.name"] = "示例模组",
         ["message.count"] = "已放置 %d 个物品",
+    },
+    es = {
+        ["mod.name"] = "Mod de ejemplo",
+        ["message.count"] = "Se colocaron %d objetos",
     },
 }, "author.example_mod")
 
@@ -175,12 +195,18 @@ Fallback order is:
 
 | Method | Description |
 | --- | --- |
-| `I18N.GetLanguage()` | Returns `"auto"`, `"en"`, or `"zh"` |
-| `I18N.GetResolvedLanguage()` | Returns effective `"en"` or `"zh"` |
+| `I18N.GetLanguage()` | Returns `"auto"` or one of the eight language codes |
+| `I18N.GetResolvedLanguage()` | Returns one of the eight effective language codes |
 | `I18N.Translate(key, ...)` | Resolves and optionally formats one key |
 | `I18N.AddListener(callback)` | Runs callback after the shared language changes |
 | `I18N.RemoveListener(callback)` | Removes the exact callback |
 | `I18N.NormalizeLanguage(value)` | Returns a valid mode, otherwise `"auto"` |
+| `I18N.GetSupportedLanguages()` | Returns a new array containing the eight language codes |
+
+The translator also exposes `LANGUAGE_AUTO`, `LANGUAGE_ENGLISH`,
+`LANGUAGE_CHINESE`, `LANGUAGE_SPANISH`, `LANGUAGE_RUSSIAN`,
+`LANGUAGE_FRENCH`, `LANGUAGE_GERMAN`, `LANGUAGE_JAPANESE`, and
+`LANGUAGE_KOREAN`.
 
 Listener callbacks receive `(language_mode, resolved_language)`. Each listener
 runs inside its own `pcall`; one failure is logged without interrupting the
@@ -210,6 +236,12 @@ one of these forms:
 {
     en = "English text",
     zh = "中文文字",
+    es = "Texto en español",
+    ru = "Русский текст",
+    fr = "Texte français",
+    de = "Deutscher Text",
+    ja = "日本語のテキスト",
+    ko = "한국어 텍스트",
 }
 
 function(values, language)
@@ -229,15 +261,16 @@ These functions are public, although normal consumer mods usually need only
 | --- | --- |
 | `Language.GetAutomaticLanguage()` | Effective locale from DST |
 | `Language.NormalizeLanguage(value)` | Valid mode or `"auto"` |
-| `Language.ResolveLanguage(value)` | Effective `"en"` or `"zh"` |
+| `Language.ResolveLanguage(value)` | One of the eight effective language codes |
 | `Language.SetLanguage(value)` | Sets runtime state and broadcasts listeners |
 | `Language.GetLanguage()` | Current mode |
 | `Language.GetResolvedLanguage()` | Current effective language |
+| `Language.GetSupportedLanguages()` | New array of the eight supported language codes |
 | `Language.AddListener(fn, source)` | Adds an isolated global listener |
 | `Language.RemoveListener(fn)` | Removes a global listener |
 | `Language.TranslateTable(strings, key, language, ...)` | Translates a raw table |
 | `Language.ResolveText(value, language, values, source)` | Resolves `TextValue` |
-| `Language.GetModeOptions(language)` | Spinner options for the three modes |
+| `Language.GetModeOptions(language)` | Spinner options for auto plus eight languages |
 | `Language.Create(strings, source)` | Creates a scoped translator |
 
 Mosswork's settings hub is the owner of the saved language preference.
@@ -249,16 +282,37 @@ Consumers should not call `SetLanguage` to create a second language UI.
 Localize pre-world metadata independently:
 
 ```lua
-local is_chinese = locale == "zh"
-    or locale == "zhr"
-    or locale == "zht"
+local LANGUAGE_BY_LOCALE = {
+    zh = "zh",
+    zhr = "zh",
+    zht = "zh",
+    es = "es",
+    mex = "es",
+    ru = "ru",
+    fr = "fr",
+    de = "de",
+    ja = "ja",
+    jp = "ja",
+    ko = "ko",
+    kr = "ko",
+}
 
-local function T(english, chinese)
-    return is_chinese and chinese or english
-end
+local translations = {
+    en = { name = "Example Mod", description = "English description" },
+    zh = { name = "示例模组", description = "中文说明" },
+    es = { name = "Mod de ejemplo", description = "Descripción en español" },
+    ru = { name = "Пример мода", description = "Описание на русском" },
+    fr = { name = "Mod exemple", description = "Description française" },
+    de = { name = "Beispiel-Mod", description = "Deutsche Beschreibung" },
+    ja = { name = "サンプル Mod", description = "日本語の説明" },
+    ko = { name = "예제 모드", description = "한국어 설명" },
+}
 
-name = T("Example Mod", "示例模组")
-description = T("English description", "中文说明")
+local language = LANGUAGE_BY_LOCALE[string.lower(locale or "")] or "en"
+local text = translations[language]
+
+name = text.name
+description = text.description
 ```
 
 This follows the current DST locale, not the manual Mosswork choice.
@@ -326,7 +380,7 @@ local registration = {
         zh = "示例模组",
     },
     version = "1.0.0",
-    api_version = 3,
+    api_version = 1,
     order = 100,
 }
 
@@ -462,7 +516,7 @@ Mosswork.RegisterMod({
     id = "author.custom_mod",
     name = "Custom Mod",
     version = "1.0.0",
-    api_version = 3,
+    api_version = 1,
     open_settings = function(entry)
         GLOBAL.TheFrontEnd:PushScreen(CreateCustomScreen())
     end,

@@ -5,24 +5,61 @@ local M = {}
 M.LANGUAGE_AUTO = "auto"
 M.LANGUAGE_ENGLISH = "en"
 M.LANGUAGE_CHINESE = "zh"
+M.LANGUAGE_SPANISH = "es"
+M.LANGUAGE_RUSSIAN = "ru"
+M.LANGUAGE_FRENCH = "fr"
+M.LANGUAGE_GERMAN = "de"
+M.LANGUAGE_JAPANESE = "ja"
+M.LANGUAGE_KOREAN = "ko"
 
 local LANGUAGE_MODES = {
     M.LANGUAGE_AUTO,
     M.LANGUAGE_ENGLISH,
     M.LANGUAGE_CHINESE,
+    M.LANGUAGE_SPANISH,
+    M.LANGUAGE_RUSSIAN,
+    M.LANGUAGE_FRENCH,
+    M.LANGUAGE_GERMAN,
+    M.LANGUAGE_JAPANESE,
+    M.LANGUAGE_KOREAN,
 }
 
-local MODE_LABELS = {
-    en = {
-        auto = "Automatic",
-        en = "English",
-        zh = "简体中文",
-    },
-    zh = {
-        auto = "自动",
-        en = "English",
-        zh = "简体中文",
-    },
+local AUTO_LABELS = {
+    en = "Automatic",
+    zh = "自动",
+    es = "Automático",
+    ru = "Автоматически",
+    fr = "Automatique",
+    de = "Automatisch",
+    ja = "自動",
+    ko = "자동",
+}
+
+local LANGUAGE_LABELS = {
+    en = "English",
+    zh = "简体中文",
+    es = "Español",
+    ru = "Русский",
+    fr = "Français",
+    de = "Deutsch",
+    ja = "日本語",
+    ko = "한국어",
+}
+
+local AUTOMATIC_LANGUAGE_BY_LOCALE = {
+    en = M.LANGUAGE_ENGLISH,
+    zh = M.LANGUAGE_CHINESE,
+    zhr = M.LANGUAGE_CHINESE,
+    zht = M.LANGUAGE_CHINESE,
+    es = M.LANGUAGE_SPANISH,
+    mex = M.LANGUAGE_SPANISH,
+    ru = M.LANGUAGE_RUSSIAN,
+    fr = M.LANGUAGE_FRENCH,
+    de = M.LANGUAGE_GERMAN,
+    ja = M.LANGUAGE_JAPANESE,
+    jp = M.LANGUAGE_JAPANESE,
+    ko = M.LANGUAGE_KOREAN,
+    kr = M.LANGUAGE_KOREAN,
 }
 
 local language_mode = M.LANGUAGE_AUTO
@@ -51,10 +88,7 @@ function M.GetAutomaticLanguage()
     end
 
     code = type(code) == "string" and string.lower(code) or "en"
-    return (code == "zh"
-            or code == "zhr"
-            or code == "zht")
-        and M.LANGUAGE_CHINESE
+    return AUTOMATIC_LANGUAGE_BY_LOCALE[code]
         or M.LANGUAGE_ENGLISH
 end
 
@@ -203,15 +237,24 @@ end
 
 function M.GetModeOptions(language)
     language = M.ResolveLanguage(language)
-    local labels = MODE_LABELS[language]
     local options = {}
     for _, mode in ipairs(LANGUAGE_MODES) do
         options[#options + 1] = {
-            text = labels[mode],
+            text = mode == M.LANGUAGE_AUTO
+                    and (AUTO_LABELS[language] or AUTO_LABELS.en)
+                or LANGUAGE_LABELS[mode],
             data = mode,
         }
     end
     return options
+end
+
+function M.GetSupportedLanguages()
+    local languages = {}
+    for index = 2, #LANGUAGE_MODES do
+        languages[#languages + 1] = LANGUAGE_MODES[index]
+    end
+    return languages
 end
 
 function M.Create(strings, source)
@@ -228,7 +271,14 @@ function M.Create(strings, source)
         LANGUAGE_AUTO = M.LANGUAGE_AUTO,
         LANGUAGE_ENGLISH = M.LANGUAGE_ENGLISH,
         LANGUAGE_CHINESE = M.LANGUAGE_CHINESE,
+        LANGUAGE_SPANISH = M.LANGUAGE_SPANISH,
+        LANGUAGE_RUSSIAN = M.LANGUAGE_RUSSIAN,
+        LANGUAGE_FRENCH = M.LANGUAGE_FRENCH,
+        LANGUAGE_GERMAN = M.LANGUAGE_GERMAN,
+        LANGUAGE_JAPANESE = M.LANGUAGE_JAPANESE,
+        LANGUAGE_KOREAN = M.LANGUAGE_KOREAN,
         NormalizeLanguage = M.NormalizeLanguage,
+        GetSupportedLanguages = M.GetSupportedLanguages,
     }
 
     function translator.GetLanguage()

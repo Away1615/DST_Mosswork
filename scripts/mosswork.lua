@@ -1,6 +1,6 @@
 local M = {
-    API_VERSION = 3,
-    VERSION = "0.3.0",
+    API_VERSION = 1,
+    VERSION = "0.1.0",
 }
 
 M.Language = require("mosswork/language")
