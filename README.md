@@ -23,8 +23,10 @@ It provides:
 - namespaced local player profiles;
 - a unified green settings entry and mod settings hub;
 - declarative, scrollable settings pages;
+- stable scalar option values for reliable save and spinner selection;
 - collision-safe mod registration with handle-owned updates;
-- isolated extension callbacks, logging, API checks, and value helpers.
+- bounded extension callbacks, strict nested schemas, safe text parsing,
+  logging, API checks, and value helpers.
 
 ### Supported languages
 
@@ -87,6 +89,7 @@ Public modules:
 - `Mosswork.Settings`
 - `Mosswork.Registry`
 - `Mosswork.Log`
+- `Mosswork.Callback`
 - `Mosswork.Values`
 - `Mosswork.UI`
 
@@ -98,9 +101,18 @@ callbacks, limits, and public function signatures.
 
 - The public entry point is `require("mosswork")`.
 - API versions use exact matching.
-- `mosswork` is reserved as the base registration and profile namespace.
+- The complete `mosswork` and `mosswork.*` registration/profile namespace is
+  reserved for official Mosswork modules.
 - Third-party IDs must be unique namespaced values such as
   `author.mod_name`.
+- Unknown schema fields are rejected at registration, settings, field, and
+  option levels; field and option arrays must be dense and respect their hard
+  limits.
+- Extension callbacks must return without yielding. Pure-Lua infinite loops
+  are interrupted by execution budgets; native C calls cannot be pre-empted
+  inside DST's shared Lua VM.
+- `TextValue` translation tables require an English fallback.
+- Custom settings pages use `registration.settings.open` only.
 - Duplicate registrations are rejected.
 - Updates and unregister operations require the private registration handle.
 - There is no legacy API or profile migration layer.
@@ -119,8 +131,10 @@ Mosswork 是 Mosswork 系列和第三方 DST 模组共用的必需基础模组�
 - 按命名空间隔离的玩家本机档案；
 - 统一的小绿点设置入口和模组设置中心；
 - 支持滚动的声明式设置页面；
+- 能可靠保存并回选的标量设置选项契约；
 - 不会静默覆盖重复 ID 的模组注册机制；
-- 第三方回调故障隔离、日志、API 检查和通用数值工具。
+- 带硬执行预算的第三方回调、严格的嵌套 Schema、安全文本解析、日志、
+  API 检查和通用数值工具。
 
 ### 支持语言
 
@@ -180,6 +194,7 @@ local registration = Mosswork.RegisterMod({
 - `Mosswork.Settings`
 - `Mosswork.Registry`
 - `Mosswork.Log`
+- `Mosswork.Callback`
 - `Mosswork.Values`
 - `Mosswork.UI`
 
@@ -191,8 +206,15 @@ local registration = Mosswork.RegisterMod({
 
 - 公开入口为 `require("mosswork")`。
 - 公共 API 版本采用精确匹配。
-- `mosswork` 只保留给基础模组的注册与档案命名空间。
+- 完整的 `mosswork` 与 `mosswork.*` 注册/档案命名空间只保留给官方
+  Mosswork 模组。
 - 第三方 ID 必须使用 `author.mod_name` 形式的全局唯一命名空间。
+- 注册、设置、字段和选项层级中的未知 Schema 字段都会被拒绝；字段与
+  选项必须是连续数组并遵守硬上限。
+- 扩展回调必须正常返回且不能 yield。纯 Lua 死循环会被执行预算中断；
+  DST 共享 Lua VM 中正在执行的原生 C 调用无法被抢占。
+- `TextValue` 翻译表必须提供英语回退。
+- 自定义设置页面只使用 `registration.settings.open`。
 - 重复注册会被拒绝。
 - 更新和注销必须使用首次注册返回的私有句柄。
 - 不提供旧 API 或旧档案迁移层。

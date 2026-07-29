@@ -1,5 +1,6 @@
 local require = GLOBAL.require
 local Mosswork = require("mosswork")
+local Registry = require("mosswork/registry")
 
 local registration = {
     id = "mosswork",
@@ -18,7 +19,7 @@ if not GLOBAL.TheNet:IsDedicated() then
     ).GetSettings()
 end
 
-Mosswork.RegisterMod(registration)
+Registry.RegisterBase(registration)
 
 if not GLOBAL.TheNet:IsDedicated() then
     AddClassPostConstruct("widgets/redux/craftingmenu_pinbar", function(pinbar)

@@ -4,9 +4,13 @@ local M = {
 }
 
 M.Language = require("mosswork/language")
-M.Profile = require("mosswork/profile")
+local Profile = require("mosswork/profile")
+M.Profile = {
+    Create = Profile.Create,
+}
 M.Values = require("mosswork/values")
 M.Log = require("mosswork/log")
+M.Callback = require("mosswork/callback")
 local Registry = require("mosswork/registry")
 local Settings = require("mosswork/settings")
 
@@ -26,9 +30,17 @@ function M.AssertAPIVersion(required_version, consumer)
         "Mosswork API version must be an integer"
     )
     if required_version ~= M.API_VERSION then
+        local consumer_type = type(consumer)
+        if consumer_type == "string"
+            or consumer_type == "number"
+            or consumer_type == "boolean" then
+            consumer = tostring(consumer)
+        else
+            consumer = "A mod"
+        end
         error(string.format(
             "%s requires Mosswork API %d, but API %d is installed",
-            tostring(consumer or "A mod"),
+            consumer,
             required_version,
             M.API_VERSION
         ))
@@ -37,17 +49,19 @@ function M.AssertAPIVersion(required_version, consumer)
 end
 
 function M.RegisterMod(definition)
+    local is_table = type(definition) == "table"
     M.AssertAPIVersion(
-        definition ~= nil and definition.api_version or nil,
-        definition ~= nil and definition.id or "A mod"
+        is_table and rawget(definition, "api_version") or nil,
+        is_table and rawget(definition, "id") or "A mod"
     )
     return Registry.Register(definition)
 end
 
 function M.UpdateMod(handle, definition)
+    local is_table = type(definition) == "table"
     M.AssertAPIVersion(
-        definition ~= nil and definition.api_version or nil,
-        definition ~= nil and definition.id or "A mod"
+        is_table and rawget(definition, "api_version") or nil,
+        is_table and rawget(definition, "id") or "A mod"
     )
     return Registry.Update(handle, definition)
 end

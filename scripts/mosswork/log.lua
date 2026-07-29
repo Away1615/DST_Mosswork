@@ -6,33 +6,66 @@ local LEVELS = {
     warn = 3,
     error = 4,
 }
-local global_level = LEVELS.info
+local Unpack = unpack or table.unpack
 
 local function NormalizeLevel(level)
     level = type(level) == "string" and string.lower(level) or level
     return LEVELS[level] or tonumber(level) or LEVELS.info
 end
 
+local function SafeToString(value)
+    local value_type = type(value)
+    if value_type == "string" then
+        return value
+    end
+    if value_type == "number"
+        or value_type == "boolean"
+        or value_type == "nil" then
+        return tostring(value)
+    end
+    return "<" .. value_type .. ">"
+end
+
 local function FormatMessage(message, ...)
-    message = tostring(message)
-    if select("#", ...) > 0 then
-        local ok, formatted = pcall(string.format, message, ...)
+    message = SafeToString(message)
+    local argument_count = select("#", ...)
+    if argument_count > 0 then
+        local arguments = {}
+        for index = 1, argument_count do
+            local value = select(index, ...)
+            local value_type = type(value)
+            if value_type == "number" or value_type == "string" then
+                arguments[index] = value
+            else
+                arguments[index] = SafeToString(value)
+            end
+        end
+        local ok, formatted = pcall(
+            string.format,
+            message,
+            Unpack(arguments, 1, argument_count)
+        )
         if ok then
             return formatted
         end
-        return message .. " [format error: " .. tostring(formatted) .. "]"
+        for index = 1, argument_count do
+            arguments[index] = SafeToString(arguments[index])
+        end
+        return message
+            .. " [arguments: "
+            .. table.concat(arguments, ", ")
+            .. "]"
+            .. " [format error: "
+            .. SafeToString(formatted)
+            .. "]"
     end
     return message
 end
 
-function M.SetLevel(level)
-    global_level = NormalizeLevel(level)
-end
-
 function M.Create(namespace)
-    namespace = tostring(namespace or "unknown")
+    namespace = SafeToString(namespace or "unknown")
     local logger = {
-        level = nil,
+        level = LEVELS.info,
     }
 
     function logger:SetLevel(level)
@@ -40,8 +73,7 @@ function M.Create(namespace)
     end
 
     local function Write(level, message, ...)
-        local threshold = logger.level or global_level
-        if LEVELS[level] < threshold then
+        if LEVELS[level] < logger.level then
             return
         end
         print(string.format(

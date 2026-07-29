@@ -1,16 +1,23 @@
+local Callback = require("mosswork/callback")
 local Registry = require("mosswork/registry")
 local Log = require("mosswork/log").Create("settings")
 
 local M = {}
 
 local function CallExtension(entry, name, callback, ...)
-    local ok, result = pcall(callback, ...)
-    if not ok then
+    local completed, result, issue = Callback.Run(
+        "mod '" .. tostring(entry.id) .. "' " .. name,
+        callback,
+        nil,
+        ...
+    )
+    if not completed or issue ~= nil then
         Log:Error(
-            "mod '%s' %s failed: %s",
+            "mod '%s' %s failed (%s): %s",
             tostring(entry.id),
             name,
-            tostring(result)
+            issue or "unknown",
+            result
         )
         return false
     end
@@ -21,15 +28,6 @@ function M.Open(id)
     local entry = Registry.Get(id)
     if not Registry.HasSettings(entry) or TheFrontEnd == nil then
         return false
-    end
-
-    if type(entry.open_settings) == "function" then
-        return CallExtension(
-            entry,
-            "open_settings",
-            entry.open_settings,
-            entry
-        )
     end
 
     local settings = entry.settings
@@ -46,7 +44,7 @@ function M.Open(id)
             Log:Error(
                 "failed to load settings screen for '%s': %s",
                 tostring(entry.id),
-                tostring(SettingsScreen)
+                SettingsScreen
             )
             return false
         end
@@ -56,7 +54,7 @@ function M.Open(id)
             Log:Error(
                 "failed to create settings screen for '%s': %s",
                 tostring(entry.id),
-                tostring(screen)
+                screen
             )
             return false
         end
@@ -66,7 +64,7 @@ function M.Open(id)
             Log:Error(
                 "failed to open settings screen for '%s': %s",
                 tostring(entry.id),
-                tostring(reason)
+                reason
             )
             return false
         end
@@ -88,19 +86,19 @@ function M.OpenDefault()
         "screens/mosswork_hub_screen"
     )
     if not loaded then
-        Log:Error("failed to load settings hub: %s", tostring(HubScreen))
+        Log:Error("failed to load settings hub: %s", HubScreen)
         return false
     end
 
     local created, screen = pcall(HubScreen)
     if not created then
-        Log:Error("failed to create settings hub: %s", tostring(screen))
+        Log:Error("failed to create settings hub: %s", screen)
         return false
     end
 
     local pushed, reason = pcall(TheFrontEnd.PushScreen, TheFrontEnd, screen)
     if not pushed then
-        Log:Error("failed to open settings hub: %s", tostring(reason))
+        Log:Error("failed to open settings hub: %s", reason)
         return false
     end
     return true

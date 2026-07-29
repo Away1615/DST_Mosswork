@@ -18,13 +18,10 @@ local function Normalize(settings)
     }
 end
 
-local store = Profile.Create(
-    "mosswork",
-    {
-        defaults = GetDefaults,
-        normalize = Normalize,
-    }
-)
+local store = Profile.CreateBase({
+    defaults = GetDefaults,
+    normalize = Normalize,
+})
 local current = store:Load()
 Language.SetLanguage(current.language)
 

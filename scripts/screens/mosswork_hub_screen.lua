@@ -1,14 +1,16 @@
 local TextListPopup = require("screens/redux/textlistpopup")
 local TEMPLATES = require("widgets/redux/templates")
 local Language = require("mosswork/language")
+local Log = require("mosswork/log").Create("settings_hub")
 local Preferences = require("mosswork/preferences")
 local Registry = require("mosswork/registry")
 local Settings = require("mosswork/settings")
 local Strings = require("mosswork/strings")
 
 local function CreateListItem(screen, entry)
+    local text = Registry.ResolveName(entry)
     return {
-        text = Registry.ResolveName(entry),
+        text = text ~= "" and text or entry.id,
         onclick = function()
             screen:OpenModule(entry.id)
         end,
@@ -19,7 +21,16 @@ local function CreateModuleItems(screen)
     local items = {}
     for _, entry in ipairs(Registry.List(true)) do
         if entry.id ~= "mosswork" then
-            items[#items + 1] = CreateListItem(screen, entry)
+            local ok, item = pcall(CreateListItem, screen, entry)
+            if ok and type(item) == "table" and type(item.text) == "string" then
+                items[#items + 1] = item
+            else
+                Log:Error(
+                    "mod '%s' list item failed: %s",
+                    entry.id,
+                    ok and "invalid item" or item
+                )
+            end
         end
     end
     return items
@@ -75,21 +86,15 @@ local MossworkHubScreen = Class(TextListPopup, function(self)
     )
     self.updating_language = false
 
-    local language_spinner = self.language_selector.spinner
-    if #items > 0 then
-        language_spinner:SetFocusChangeDir(MOVE_DOWN, self.scroll_list)
-        self.scroll_list:SetFocusChangeDir(MOVE_UP, language_spinner)
-    else
-        language_spinner:SetFocusChangeDir(
-            MOVE_DOWN,
-            self.dialog.actions
-        )
-        self.dialog.actions:SetFocusChangeDir(
-            MOVE_UP,
-            language_spinner
-        )
+    self:ConfigureFocus(#items > 0)
+
+    self.registry_listener = function()
+        self:RefreshModuleItems()
     end
-    self.default_focus = language_spinner
+    Registry.AddListener(
+        self.registry_listener,
+        "mosswork.settings_hub"
+    )
 end)
 
 function MossworkHubScreen:SetLanguage(language)
@@ -120,12 +125,38 @@ function MossworkHubScreen:RefreshLocalizedText()
     self.language_selector.spinner:SetSelected(
         Preferences.GetLanguage()
     )
-    self.scroll_list:SetItemsData(CreateModuleItems(self))
+    self:RefreshModuleItems()
     self.updating_language = false
+end
+
+function MossworkHubScreen:RefreshModuleItems()
+    local items = CreateModuleItems(self)
+    self.scroll_list:SetItemsData(items)
+    self:ConfigureFocus(#items > 0)
+end
+
+function MossworkHubScreen:ConfigureFocus(has_items)
+    local language_spinner = self.language_selector.spinner
+    language_spinner:SetFocusChangeDir(
+        MOVE_DOWN,
+        has_items and self.scroll_list or self.dialog.actions
+    )
+    self.scroll_list:SetFocusChangeDir(MOVE_UP, language_spinner)
+    self.dialog.actions:SetFocusChangeDir(
+        MOVE_UP,
+        has_items and self.scroll_list or language_spinner
+    )
+    self.default_focus = language_spinner
 end
 
 function MossworkHubScreen:OpenModule(id)
     Settings.Open(id)
+end
+
+function MossworkHubScreen:OnDestroy()
+    Registry.RemoveListener(self.registry_listener)
+    self.registry_listener = nil
+    MossworkHubScreen._base.OnDestroy(self)
 end
 
 return MossworkHubScreen

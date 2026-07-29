@@ -98,17 +98,23 @@ local registration = Mosswork.RegisterMod({
 | `api_version` | yes | Integer equal to `Mosswork.API_VERSION` |
 | `version` | no | Consumer version string |
 | `order` | no | Finite number used to sort the settings hub |
-| `settings` | no | Declarative settings definition |
-| `open_settings` | no | Custom settings-page callback |
+| `settings` | no | Declarative fields or a custom `open` callback |
+
+Unknown fields are rejected at the registration, settings, field, and option
+levels, so an unrelated object cannot hide data outside the validated limits.
+Field and option lists must be dense arrays without side keys.
+
+注册、设置、字段和选项层级中的未知字段都会被拒绝，因此无关字段不能在
+已校验上限之外夹带数据。字段与选项列表必须是没有附加键的连续数组。
 
 `id` may contain lowercase letters, digits, `_`, `-`, and namespace dots. A
-third-party ID must contain at least one dot. The exact ID `mosswork` is
-reserved for the base mod. Use a stable author or project prefix to avoid
-global collisions.
+third-party ID must contain at least one dot. The complete `mosswork` and
+`mosswork.*` namespace is reserved for the base and official Mosswork modules.
+Use a stable author or project prefix to avoid global collisions.
 
 注册 ID 可以包含小写字母、数字、下划线、短横线和命名空间点，并且必须
-至少包含一个点。精确 ID `mosswork` 只保留给基础模组。推荐使用稳定的
-作者或项目名前缀。
+至少包含一个点。完整的 `mosswork` 与 `mosswork.*` 命名空间只保留给
+基础模组和官方 Mosswork 模组。第三方应使用稳定的作者或项目名前缀。
 
 ### Ownership / 所有权
 
@@ -209,11 +215,12 @@ The translator also exposes `LANGUAGE_AUTO`, `LANGUAGE_ENGLISH`,
 `LANGUAGE_KOREAN`.
 
 Listener callbacks receive `(language_mode, resolved_language)`. Each listener
-runs inside its own `pcall`; one failure is logged without interrupting the
-remaining listeners.
+runs through the bounded callback executor; one error, timeout, or slow callback
+is logged without interrupting the remaining listeners.
 
 语言监听器参数为 `(language_mode, resolved_language)`。每个监听器独立
-执行，一个监听器抛错不会阻止其他模组刷新。
+通过带硬预算的回调执行器运行；单个监听器报错、超时或过慢不会阻止其他
+模组刷新。
 
 Example for runtime DST action text:
 
@@ -249,8 +256,23 @@ function(values, language)
 end
 ```
 
-Text functions are isolated with `pcall`. A failed resolver is logged with the
-registration source and produces an empty string.
+Translation tables must contain an English string. Any of the other seven
+supported language keys may be omitted, but every supplied key must be a
+supported Mosswork language and contain a string. Missing languages fall back
+to English.
+
+翻译表必须提供英语字符串。其余七种语言可以省略，但已经提供的键必须是
+Mosswork 支持的语言代码，并且值必须是字符串；缺失语言统一回退到英语。
+
+Dynamic text functions use the bounded callback executor. Translation tables
+are read with `rawget`, so metatable code is never invoked. A failed resolver,
+unsafe conversion, or unsupported result type is logged with the registration
+source and produces an empty string. Resolved text longer than `4096` bytes is
+rejected before it reaches a UI widget.
+
+动态文本函数使用带硬预算的回调执行器；翻译表通过 `rawget` 读取，不会
+触发 metatable 代码。解析报错、不安全的类型转换或不支持的返回类型会被
+记录并产生空字符串。超过 `4096` 字节的最终文本不会进入 UI 控件。
 
 ### Direct language functions / 直接语言函数
 
@@ -353,6 +375,11 @@ mosswork.settings.v1.<namespace>
 ```
 
 Each namespace is isolated. Mosswork does not migrate legacy keys.
+Public profile namespaces follow the same ID rules as registrations and cannot
+use `mosswork` or `mosswork.*`.
+
+每个档案命名空间彼此隔离，且不迁移旧键。公开档案命名空间与注册 ID
+遵循相同规则，不能使用 `mosswork` 或 `mosswork.*`。
 
 ### Store methods / Store 方法
 
@@ -476,10 +503,18 @@ end
 | `open` | `entry` | Opens a custom page instead of declarative fields |
 
 `changed_key` is a field key or `"__reset"`. The framework copies values at
-callback boundaries.
+callback boundaries. Dynamic text and option callbacks also receive isolated
+snapshots, so presentation code cannot mutate the settings screen's live state.
 
-设置回调都通过独立 `pcall` 执行并记录注册 ID。单个业务模组的异常不会
-中断设置中心。`apply` 返回 `false` 时页面保持打开。
+`changed_key` 是字段键或 `"__reset"`。框架会在回调边界复制设置值；动态
+文本和动态选项回调同样只接收隔离快照，不能直接修改设置页的实时状态。
+
+All settings callbacks use the bounded callback executor and are logged with
+their registration ID. One consumer error or timeout does not interrupt the
+settings hub. Returning `false` from `apply` keeps the page open.
+
+设置回调都通过带硬预算的回调执行器运行，并记录注册 ID。单个业务模组
+报错或超时不会中断设置中心。`apply` 返回 `false` 时页面保持打开。
 
 ### Field schema / 字段 Schema
 
@@ -495,19 +530,42 @@ Each option is:
 ```lua
 {
     text = TextValue,
-    data = any_non_nil_value,
+    data = 1, -- string, boolean, or finite number
 }
 ```
+
+`data` must be a string, boolean, or finite number, and must be unique inside
+the field. Tables and functions are rejected because Mosswork copies extension
+definitions while DST's spinner selects values with Lua equality; table
+identity therefore cannot form a stable saved-value contract.
+For every declared field, `get_values`, `get_defaults`, and `normalize` should
+return one of that field's declared `data` values.
+
+`data` 必须是字符串、布尔值或有限数值，并且在同一个字段内不能重复。
+不接受 table 和 function：Mosswork 会复制扩展定义，而 DST Spinner 使用
+Lua 相等比较选择值，table 身份无法形成稳定的保存与回选契约。
+对于每个声明字段，`get_values`、`get_defaults` 和 `normalize` 应返回该
+字段已经声明的某个 `data` 值。
 
 Limits:
 
 - at most `64` fields per settings definition;
 - at most `256` options per field;
+- static and resolved text is at most `4096` bytes;
+- registration IDs and field keys are at most `128` bytes;
+- version strings are at most `64` bytes;
+- `label_width` and `spinner_width` must be between `80` and `600`;
 - five field rows are visible at once;
 - additional fields use the built-in scroll area.
 
 Static schemas are validated during registration. Dynamic options are validated
-when the page builds them.
+and copied into a sanitized shape when the page builds them. Unknown keys,
+sparse arrays, array side keys, duplicate option data, non-finite numbers, and
+unsupported language keys are rejected.
+
+静态 Schema 在注册时校验；动态选项在页面构建时校验并复制为净化后的
+固定结构。未知键、稀疏数组、数组附加键、重复选项值、非有限数值和不受
+支持的语言键都会被拒绝。
 
 ### Custom settings page / 自定义设置页
 
@@ -517,14 +575,19 @@ Mosswork.RegisterMod({
     name = "Custom Mod",
     version = "1.0.0",
     api_version = 1,
-    open_settings = function(entry)
-        GLOBAL.TheFrontEnd:PushScreen(CreateCustomScreen())
-    end,
+    settings = {
+        open = function(entry)
+            GLOBAL.TheFrontEnd:PushScreen(CreateCustomScreen())
+        end,
+    },
 })
 ```
 
-`open_settings` takes priority over `settings`. `settings.open` is the equivalent
-callback inside a settings definition.
+`settings.open` is the only custom-page entry point. A settings definition must
+provide either `open` or at least one declarative field.
+
+`settings.open` 是唯一的自定义页面入口。设置定义必须提供 `open`，或者至少
+提供一个声明式字段。
 
 ## 7. Registry, settings, and UI / 注册表、设置与 UI
 
@@ -547,7 +610,11 @@ callback inside a settings definition.
 | `Registry.RemoveListener(fn)` | Remove the exact listener |
 
 Registry listeners execute independently. Entries returned by the registry are
-copies; editing them does not mutate the stored registration.
+copies; editing them does not mutate the stored registration. An open settings
+hub listens for these changes and refreshes its module list immediately.
+
+注册监听器彼此隔离。注册表返回的是副本，修改副本不会改变已保存的注册；
+已经打开的设置中心会监听注册变化并立即刷新模组列表。
 
 ### `Mosswork.Settings`
 
@@ -575,10 +642,10 @@ register settings and should not create another global entry.
 ```lua
 local Log = Mosswork.Log.Create("author.example_mod")
 
-Log:Debug("value = %s", tostring(value))
+Log:Debug("value = %s", value)
 Log:Info("loaded version %s", "1.0.0")
 Log:Warn("using fallback")
-Log:Error("callback failed: %s", tostring(reason))
+Log:Error("callback failed: %s", reason)
 ```
 
 Output format:
@@ -589,13 +656,19 @@ Output format:
 
 | Function | Description |
 | --- | --- |
-| `Mosswork.Log.SetLevel(level)` | Set global threshold |
 | `Mosswork.Log.Create(namespace)` | Create a namespaced logger |
-| `logger:SetLevel(level)` | Override threshold for this logger |
+| `logger:SetLevel(level)` | Set the threshold for this logger |
 | `logger:Debug/Info/Warn/Error(message, ...)` | Formatted output |
 
-Valid level names are `debug`, `info`, `warn`, and `error`. The default global
-level is `info`.
+Logger arguments are normalized without invoking table or userdata
+metamethods, so an extension error object cannot raise a second error while it
+is being reported.
+
+Valid level names are `debug`, `info`, `warn`, and `error`. Every logger starts
+at `info`; one consumer cannot change another logger's threshold.
+
+有效级别为 `debug`、`info`、`warn` 和 `error`。每个 logger 默认从 `info`
+开始，一个接入模组不能修改其他 logger 的阈值。
 
 ## 9. Value helpers / 数值工具
 
@@ -623,7 +696,56 @@ Mosswork isolates:
 - custom page open callbacks.
 
 Errors are logged with the registration or listener source. They do not abort
-the remaining broadcast or settings hub.
+the remaining broadcast or settings hub. Invalid text results become empty
+strings, and a module whose hub list item cannot be built is skipped without
+removing the other registered modules.
+
+### `Mosswork.Callback`
+
+```lua
+local completed, result, issue, elapsed_ms = Mosswork.Callback.Run(
+    "author.example_mod callback",
+    callback,
+    {
+        timeout_ms = 50,
+        instruction_limit = 500000,
+        hook_interval = 10000,
+        quarantine_seconds = 0,
+    },
+    argument
+)
+```
+
+`Callback.Run` executes one extension function in a coroutine with a Lua
+instruction hook. It returns:
+
+1. whether the callback completed;
+2. its first return value, or the error;
+3. `nil`, `"error"`, `"timeout"`, `"quarantined"`, or `"invalid"`;
+4. elapsed real time in milliseconds.
+
+Options omitted from the example use the values shown above. A callback must
+not yield. Errors and budget timeouts are quarantined by function only when the
+caller opts in with a positive `quarantine_seconds`.
+`Mosswork.Callback.Reset(callback)` clears that quarantine. If a callback
+returns successfully after the wall-time budget, its result is accepted and a
+performance warning is logged; slow completion is not a functional failure.
+
+`Callback.Run` 使用 coroutine 和 Lua 指令 hook 执行一个扩展函数，返回
+“是否完成、首个返回值或错误、问题类型、实际耗时毫秒”。回调不能 yield。
+只有调用方显式设置正数 `quarantine_seconds` 时，报错和预算超时才会按函数
+隔离；`Mosswork.Callback.Reset(callback)` 可清除该隔离状态。若回调成功返回
+但耗时超过墙钟预算，其结果仍会被接受，只记录性能警告，不视为功能故障。
+
+The instruction hook interrupts ordinary pure-Lua infinite loops. DST uses one
+shared Lua VM, so a blocking native C call cannot be pre-empted, and deliberately
+replacing the callback's own debug hook defeats instruction pre-emption. Those
+cases are detected only after they return. This is a runtime containment layer,
+not a security sandbox.
+
+指令 hook 可以中断普通纯 Lua 死循环。但 DST 使用共享 Lua VM，正在阻塞的
+原生 C 调用无法被抢占；回调若主动替换自身 debug hook，也能绕开指令抢占。
+这些情况只能在返回后识别。因此该机制是运行时故障隔离，而不是安全沙箱。
 
 Schema errors and API mismatches are intentionally not hidden: registration
 fails immediately so the author can fix an invalid public contract.
@@ -652,6 +774,7 @@ Mosswork.Profile
 Mosswork.Settings
 Mosswork.Registry
 Mosswork.Log
+Mosswork.Callback
 Mosswork.Values
 Mosswork.UI
 ```

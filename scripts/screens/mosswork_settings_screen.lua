@@ -2,6 +2,7 @@ local Screen = require("widgets/screen")
 local Image = require("widgets/image")
 local ScrollableList = require("widgets/scrollablelist")
 local TEMPLATES = require("widgets/redux/templates")
+local Callback = require("mosswork/callback")
 local Language = require("mosswork/language")
 local Log = require("mosswork/log").Create("settings_screen")
 local Schema = require("mosswork/schema")
@@ -128,13 +129,19 @@ function MossworkSettingsScreen:CallCallback(name, fallback, ...)
         return Values.CopyTable(fallback)
     end
 
-    local ok, result = pcall(callback, ...)
-    if not ok then
+    local completed, result, issue = Callback.Run(
+        "mod '" .. tostring(self.entry.id) .. "' settings." .. name,
+        callback,
+        nil,
+        ...
+    )
+    if not completed or issue ~= nil then
         Log:Error(
-            "mod '%s' settings.%s failed: %s",
+            "mod '%s' settings.%s failed (%s): %s",
             tostring(self.entry.id),
             name,
-            tostring(result)
+            issue or "unknown",
+            result
         )
         return Values.CopyTable(fallback)
     end
@@ -170,7 +177,7 @@ function MossworkSettingsScreen:ResolveText(value)
     return Language.ResolveText(
         value,
         self:GetDisplayLanguage(),
-        self.values,
+        Values.CopyTable(self.values),
         "mod '" .. tostring(self.entry.id) .. "' settings text"
     )
 end
@@ -184,33 +191,38 @@ end
 function MossworkSettingsScreen:BuildOptions(field)
     local source = field.options
     if type(source) == "function" then
-        local ok, result = pcall(
+        local completed, result, issue = Callback.Run(
+            "mod '" .. tostring(self.entry.id)
+                .. "' field '" .. tostring(field.key) .. "' options",
             source,
-            self.values,
+            nil,
+            Values.CopyTable(self.values),
             self:GetDisplayLanguage()
         )
-        if not ok then
+        if not completed or issue ~= nil then
             Log:Error(
-                "mod '%s' field '%s' options callback failed: %s",
+                "mod '%s' field '%s' options callback failed (%s): %s",
                 tostring(self.entry.id),
                 tostring(field.key),
-                tostring(result)
+                issue or "unknown",
+                result
             )
             source = {}
         else
-            local valid, reason = pcall(
-                Schema.ValidateResolvedOptions,
-                result,
-                string.format(
-                    "mod '%s' field '%s'",
-                    tostring(self.entry.id),
-                    tostring(field.key)
+            local valid, validated = pcall(function()
+                return Schema.CopyResolvedOptions(
+                    result,
+                    string.format(
+                        "mod '%s' field '%s'",
+                        tostring(self.entry.id),
+                        tostring(field.key)
+                    )
                 )
-            )
+            end)
             if valid then
-                source = result
+                source = validated
             else
-                Log:Error("%s", tostring(reason))
+                Log:Error("%s", validated)
                 source = {}
             end
         end
@@ -218,7 +230,8 @@ function MossworkSettingsScreen:BuildOptions(field)
 
     local options = {}
     for _, option in ipairs(source or {}) do
-        if type(option) == "table" and option.data ~= nil then
+        if type(option) == "table"
+            and Schema.IsOptionData(option.data) then
             options[#options + 1] = {
                 text = self:ResolveText(option.text),
                 data = option.data,
@@ -230,9 +243,12 @@ function MossworkSettingsScreen:BuildOptions(field)
     end
     if #options == 0 then
         local current = self.values[field.key]
+        local fallback_data = Schema.IsOptionData(current) and current or false
         options[1] = {
-            text = current ~= nil and tostring(current) or "-",
-            data = current ~= nil and current or false,
+            text = Schema.IsOptionData(current)
+                    and self:ResolveText(current)
+                or "-",
+            data = fallback_data,
         }
     end
     return options

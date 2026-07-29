@@ -1,3 +1,4 @@
+local Callback = require("mosswork/callback")
 local Language = require("mosswork/language")
 local Log = require("mosswork/log").Create("registry")
 local Schema = require("mosswork/schema")
@@ -7,6 +8,9 @@ local M = {}
 local records = {}
 local handles = {}
 local listeners = {}
+local OFFICIAL_IDS = {
+    ["mosswork.planting_assistant"] = true,
+}
 
 local function GetListenerSource(source)
     if type(source) == "string" and source ~= "" then
@@ -26,38 +30,62 @@ local function Notify()
         snapshot[index] = listener
     end
     for _, listener in ipairs(snapshot) do
-        local ok, reason = pcall(listener.callback)
-        if not ok then
+        local completed, reason, issue = Callback.Run(
+            listener.source,
+            listener.callback
+        )
+        if not completed or issue ~= nil then
             Log:Error(
-                "listener '%s' failed: %s",
+                "listener '%s' failed (%s): %s",
                 listener.source,
-                tostring(reason)
+                issue or "unknown",
+                reason
             )
         end
     end
 end
 
-local function CopyDefinition(definition)
-    local entry = Values.CopyTable(definition)
-    entry.order = tonumber(entry.order) or 0
-    return entry
+local function CopyDefinition(definition, reserved_id)
+    return Schema.CopyRegistration(definition, reserved_id)
 end
 
-function M.Register(definition)
-    Schema.ValidateRegistration(definition)
+local function Register(definition, reserved_id)
+    local entry = CopyDefinition(definition, reserved_id)
     assert(
-        records[definition.id] == nil,
-        "registered mod id is already in use: " .. definition.id
+        records[entry.id] == nil,
+        "registered mod id is already in use: " .. entry.id
     )
 
     local handle = {}
-    records[definition.id] = {
-        entry = CopyDefinition(definition),
+    records[entry.id] = {
+        entry = entry,
         handle = handle,
+        reserved_id = reserved_id,
     }
-    handles[handle] = definition.id
+    handles[handle] = entry.id
     Notify()
     return handle
+end
+
+function M.Register(definition)
+    return Register(definition)
+end
+
+function M.RegisterBase(definition)
+    assert(
+        type(definition) == "table"
+            and rawget(definition, "id") == "mosswork",
+        "base registration id must be mosswork"
+    )
+    return Register(definition, "mosswork")
+end
+
+function M.RegisterOfficial(definition)
+    local id = type(definition) == "table"
+        and rawget(definition, "id")
+        or nil
+    assert(OFFICIAL_IDS[id], "unknown official Mosswork registration id")
+    return Register(definition, id)
 end
 
 function M.Update(handle, definition)
@@ -65,10 +93,19 @@ function M.Update(handle, definition)
     local record = id ~= nil and records[id] or nil
     assert(record ~= nil and record.handle == handle, "invalid registration handle")
 
-    local updated = CopyDefinition(definition)
-    updated.id = updated.id or id
-    assert(updated.id == id, "registered mod id cannot be changed")
-    Schema.ValidateRegistration(updated)
+    assert(type(definition) == "table", "mod registration must be a table")
+    local input = {}
+    local key = nil
+    while true do
+        key = next(definition, key)
+        if key == nil then
+            break
+        end
+        input[key] = rawget(definition, key)
+    end
+    input.id = input.id or id
+    assert(input.id == id, "registered mod id cannot be changed")
+    local updated = CopyDefinition(input, record.reserved_id)
 
     record.entry = updated
     Notify()
@@ -90,7 +127,7 @@ end
 
 function M.Get(id)
     local record = records[id]
-    return record ~= nil and CopyDefinition(record.entry) or nil
+    return record ~= nil and Values.CopyTable(record.entry) or nil
 end
 
 function M.HasSettings(entry)
@@ -99,9 +136,6 @@ function M.HasSettings(entry)
     end
     if entry == nil then
         return false
-    end
-    if type(entry.open_settings) == "function" then
-        return true
     end
 
     local settings = entry.settings
@@ -134,7 +168,7 @@ function M.List(settings_only)
     for _, record in pairs(records) do
         local entry = record.entry
         if not settings_only or M.HasSettings(entry) then
-            result[#result + 1] = CopyDefinition(entry)
+            result[#result + 1] = Values.CopyTable(entry)
         end
     end
     table.sort(result, function(left, right)

@@ -96,9 +96,7 @@ Mosswork 모드를 위한 공통 기반입니다.
     },
 }
 
-local language = LANGUAGE_BY_LOCALE[
-    type(locale) == "string" and string.lower(locale) or ""
-] or "en"
+local language = LANGUAGE_BY_LOCALE[locale] or "en"
 local selected = TRANSLATIONS[language]
 
 name = selected.name

@@ -1,6 +1,8 @@
+local Callback = require("mosswork/callback")
 local Log = require("mosswork/log").Create("language")
 
 local M = {}
+local MAX_RESOLVED_TEXT_BYTES = 4096
 
 M.LANGUAGE_AUTO = "auto"
 M.LANGUAGE_ENGLISH = "en"
@@ -65,6 +67,80 @@ local AUTOMATIC_LANGUAGE_BY_LOCALE = {
 local language_mode = M.LANGUAGE_AUTO
 local resolved_language = nil
 local listeners = {}
+local Unpack = unpack or table.unpack
+
+local function SafeToString(value)
+    local value_type = type(value)
+    if value_type == "string" then
+        return value
+    end
+    if value_type == "number"
+        or value_type == "boolean"
+        or value_type == "nil" then
+        return tostring(value)
+    end
+    return "<" .. value_type .. ">"
+end
+
+local function NormalizeResolvedText(value, source)
+    if value == nil then
+        return ""
+    end
+
+    local value_type = type(value)
+    if value_type == "string" then
+        if #value > MAX_RESOLVED_TEXT_BYTES then
+            Log:Error(
+                "text source '%s' exceeded %d bytes",
+                source,
+                MAX_RESOLVED_TEXT_BYTES
+            )
+            return ""
+        end
+        return value
+    end
+    if value_type == "number" or value_type == "boolean" then
+        return SafeToString(value)
+    end
+
+    Log:Error(
+        "text source '%s' returned unsupported type %s",
+        source,
+        value_type
+    )
+    return ""
+end
+
+local function ResolveTextTable(value, language, source)
+    local ok, localized, english = pcall(function()
+        return rawget(value, language), rawget(value, M.LANGUAGE_ENGLISH)
+    end)
+    if not ok then
+        Log:Error(
+            "text table '%s' failed: %s",
+            source,
+            SafeToString(localized)
+        )
+        return ""
+    end
+
+    if localized ~= nil and type(localized) ~= "string" then
+        Log:Error(
+            "text table '%s' language '%s' returned unsupported type %s",
+            source,
+            language,
+            type(localized)
+        )
+    elseif type(localized) == "string" then
+        return localized
+    end
+
+    if type(english) == "string" then
+        return english
+    end
+    Log:Error("text table '%s' requires an English fallback", source)
+    return ""
+end
 
 local function GetListenerSource(source)
     if type(source) == "string" and source ~= "" then
@@ -122,16 +198,19 @@ function M.SetLanguage(language)
             snapshot[index] = listener
         end
         for _, listener in ipairs(snapshot) do
-            local ok, reason = pcall(
+            local completed, reason, issue = Callback.Run(
+                listener.source,
                 listener.callback,
+                nil,
                 language_mode,
                 resolved_language
             )
-            if not ok then
+            if not completed or issue ~= nil then
                 Log:Error(
-                    "listener '%s' failed: %s",
+                    "listener '%s' failed (%s): %s",
                     listener.source,
-                    tostring(reason)
+                    issue or "unknown",
+                    reason
                 )
             end
         end
@@ -183,15 +262,55 @@ end
 function M.TranslateTable(strings, key, language, ...)
     language = M.ResolveLanguage(language)
     strings = type(strings) == "table" and strings or {}
-    local language_strings = strings[language] or {}
-    local english_strings = strings[M.LANGUAGE_ENGLISH] or {}
-    local text = language_strings[key] or english_strings[key] or key
-    if select("#", ...) > 0 then
-        local ok, formatted = pcall(string.format, text, ...)
-        if ok then
-            return formatted
+    local language_value = rawget(strings, language)
+    local english_value = rawget(strings, M.LANGUAGE_ENGLISH)
+    local language_strings = type(language_value) == "table"
+            and language_value
+        or {}
+    local english_strings = type(english_value) == "table"
+            and english_value
+        or {}
+    local text = rawget(language_strings, key)
+        or rawget(english_strings, key)
+        or key
+
+    text = NormalizeResolvedText(
+        text,
+        "translation '" .. SafeToString(key) .. "'"
+    )
+    local argument_count = select("#", ...)
+    if argument_count > 0 then
+        local arguments = {}
+        for index = 1, argument_count do
+            local value = select(index, ...)
+            local value_type = type(value)
+            if value_type == "string" then
+                arguments[index] = NormalizeResolvedText(
+                    value,
+                    "translation argument"
+                )
+            elseif value_type == "number" then
+                arguments[index] = value
+            else
+                arguments[index] = SafeToString(value)
+            end
         end
-        Log:Error("translation format failed for '%s': %s", key, formatted)
+        local formatted_ok, formatted = pcall(
+            string.format,
+            text,
+            Unpack(arguments, 1, argument_count)
+        )
+        if formatted_ok then
+            return NormalizeResolvedText(
+                formatted,
+                "formatted translation '" .. SafeToString(key) .. "'"
+            )
+        end
+        Log:Error(
+            "translation format failed for '%s': %s",
+            SafeToString(key),
+            SafeToString(formatted)
+        )
     end
     return text
 end
@@ -199,16 +318,19 @@ end
 function M.ResolveText(value, language, values, source)
     source = GetListenerSource(source)
     if type(value) == "function" then
-        local ok, resolved = pcall(
+        local completed, resolved, issue = Callback.Run(
+            source,
             value,
+            nil,
             values,
             M.ResolveLanguage(language)
         )
-        if not ok then
+        if not completed or issue ~= nil then
             Log:Error(
-                "text resolver '%s' failed: %s",
+                "text resolver '%s' failed (%s): %s",
                 source,
-                tostring(resolved)
+                issue or "unknown",
+                SafeToString(resolved)
             )
             return ""
         end
@@ -216,23 +338,9 @@ function M.ResolveText(value, language, values, source)
     end
     if type(value) == "table" then
         language = M.ResolveLanguage(language)
-        local ok, resolved = pcall(function()
-            return value[language]
-                or value[M.LANGUAGE_ENGLISH]
-                or value[1]
-                or ""
-        end)
-        if not ok then
-            Log:Error(
-                "text table '%s' failed: %s",
-                source,
-                tostring(resolved)
-            )
-            return ""
-        end
-        return resolved
+        value = ResolveTextTable(value, language, source)
     end
-    return value ~= nil and tostring(value) or ""
+    return NormalizeResolvedText(value, source)
 end
 
 function M.GetModeOptions(language)
