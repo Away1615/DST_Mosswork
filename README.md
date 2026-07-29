@@ -25,8 +25,8 @@ It provides:
 - declarative, scrollable settings pages;
 - stable scalar option values for reliable save and spinner selection;
 - collision-safe mod registration with handle-owned updates;
-- bounded extension callbacks, strict nested schemas, safe text parsing,
-  logging, API checks, and value helpers.
+- execution-budgeted extension callbacks, strict nested schemas, safe text
+  parsing, logging, API checks, and value helpers.
 
 ### Supported languages
 
@@ -133,7 +133,7 @@ Mosswork 是 Mosswork 系列和第三方 DST 模组共用的必需基础模组�
 - 支持滚动的声明式设置页面；
 - 能可靠保存并回选的标量设置选项契约；
 - 不会静默覆盖重复 ID 的模组注册机制；
-- 带硬执行预算的第三方回调、严格的嵌套 Schema、安全文本解析、日志、
+- 带执行预算的第三方回调、严格的嵌套 Schema、安全文本解析、日志、
   API 检查和通用数值工具。
 
 ### 支持语言
